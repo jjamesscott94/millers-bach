@@ -1,39 +1,51 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react'
-import { fetchAll, put, flush, pendingCount, sha256 } from './api.js'
+import { fetchAll, fetchPublic, put, flush, pendingCount, signIn, unlockCommissioner, changePin, loadSession, SessionExpiredError, SESSION_KEY } from './api.js'
 import { DEFAULT_META } from './defaults.js'
 
 const Ctx = createContext(null)
 export const useStore = () => useContext(Ctx)
 
 const CACHE_KEY = 'mc_cache'
-const SESSION_KEY = 'mc_session'
 const POLL_MS = 15000
 
 export function StoreProvider({ children }) {
   const [data, setData] = useState(() => {
     try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || null } catch { return null }
   })
-  const [session, setSession] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(SESSION_KEY)) || null } catch { return null }
+  const [session, setSessionState] = useState(() => {
+    const s = loadSession()
+    return s && s.token ? s : null
   })
   const [online, setOnline] = useState(true)
   const [pending, setPending] = useState(pendingCount())
   const dataRef = useRef(data)
   dataRef.current = data
 
+  const saveSession = useCallback((s) => {
+    setSessionState(s)
+    if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s))
+    else { localStorage.removeItem(SESSION_KEY); localStorage.removeItem(CACHE_KEY) }
+  }, [])
+
   const refresh = useCallback(async () => {
     try {
-      await flush()
-      const d = await fetchAll()
-      setData(d)
-      localStorage.setItem(CACHE_KEY, JSON.stringify(d))
+      const s = loadSession()
+      if (s && s.token) {
+        await flush()
+        const d = await fetchAll()
+        setData(d)
+        localStorage.setItem(CACHE_KEY, JSON.stringify(d))
+      } else {
+        setData(await fetchPublic())
+      }
       setOnline(true)
-    } catch {
+    } catch (e) {
+      if (e instanceof SessionExpiredError) { saveSession(null); setData(null) }
       setOnline(false)
     } finally {
       setPending(pendingCount())
     }
-  }, [])
+  }, [saveSession])
 
   useEffect(() => {
     refresh()
@@ -54,51 +66,32 @@ export function StoreProvider({ children }) {
     put(key, value).then(ok => { setOnline(ok); setPending(pendingCount()) })
   }, [])
 
-  const meta = (data && data.meta) || DEFAULT_META
+  const meta = withDisplayNames((data && data.meta) || DEFAULT_META, data)
 
   // ---------- auth ----------
   const login = useCallback(async (pid, pin) => {
-    if (!dataRef.current) return { ok: false, error: 'Still connecting to the clubhouse \u2014 give it a second and try again.' }
-    const prof = dataRef.current?.[`prof:${pid}`]
-    const hash = await sha256(`${pid}:${pin}`)
-    if (!prof || !prof.pinHash) {
-      // first login claims the profile with this PIN
-      write(`prof:${pid}`, { ...(prof || {}), hcp: prof?.hcp ?? 20, pinHash: hash })
-      const s = { pid }
-      setSession(s); localStorage.setItem(SESSION_KEY, JSON.stringify(s))
-      return { ok: true, claimed: true }
-    }
-    if (prof.pinHash !== hash) return { ok: false, error: 'Wrong PIN. Ask the Commissioner for a reset if you forgot it.' }
-    const s = { pid }
-    setSession(s); localStorage.setItem(SESSION_KEY, JSON.stringify(s))
-    return { ok: true }
-  }, [write])
+    let res
+    try { res = await signIn(pid, pin) } catch { return { ok: false, error: 'Still connecting to the clubhouse \u2014 give it a second and try again.' } }
+    if (!res.ok || !res.token) return { ok: false, error: res.error || 'Could not sign in.' }
+    saveSession({ pid, token: res.token })
+    refresh()
+    return { ok: true, claimed: !!res.claimed }
+  }, [saveSession, refresh])
 
   const logout = useCallback(() => {
-    setSession(null)
-    localStorage.removeItem(SESSION_KEY)
-  }, [])
-
-  // Forgot PIN: honor-system self-service reset from the login screen.
-  // Overwrites the stored hash with a new one and logs the player in.
-  const forgotPin = useCallback(async (pid, pin) => {
-    const prof = dataRef.current?.[`prof:${pid}`] || {}
-    write(`prof:${pid}`, { ...prof, pinHash: await sha256(`${pid}:${pin}`) })
-    const s = { pid }
-    setSession(s); localStorage.setItem(SESSION_KEY, JSON.stringify(s))
-    return { ok: true }
-  }, [write])
+    saveSession(null)
+    setData(null)
+    refresh()
+  }, [saveSession, refresh])
 
   const unlockAdmin = useCallback(async (pin) => {
-    const hash = await sha256(`admin:${pin}`)
-    const stored = dataRef.current?.['prof:admin']?.pinHash
-    if (stored && hash === stored) {
-      const s = { ...(session || {}), admin: true }
-      setSession(s); localStorage.setItem(SESSION_KEY, JSON.stringify(s))
-      return true
-    }
-    return false
-  }, [session])
+    if (!session) return false
+    let res
+    try { res = await unlockCommissioner(session, pin) } catch { return false }
+    if (!res.ok || !res.token) return false
+    saveSession({ ...session, admin: true, token: res.token })
+    return true
+  }, [session, saveSession])
 
   // ---------- mutations ----------
   const setScore = useCallback((rid, pid, holeIdx, gross) => {
@@ -113,20 +106,30 @@ export function StoreProvider({ children }) {
     write(`prof:${pid}`, { ...prof, hcp })
   }, [write])
 
-  const setPin = useCallback(async (pid, pin) => {
+  const setDisplayName = useCallback((pid, displayName) => {
     const prof = dataRef.current?.[`prof:${pid}`] || {}
-    write(`prof:${pid}`, { ...prof, pinHash: await sha256(`${pid}:${pin}`) })
+    write(`prof:${pid}`, { ...prof, displayName })
   }, [write])
+
+  // Changes the signed-in player's own PIN. Returns true on success.
+  const setPin = useCallback(async (pin) => {
+    if (!session) return false
+    const res = await changePin(session, 'self', pin).catch(() => ({ ok: false }))
+    if (res.ok && res.token) saveSession({ ...session, token: res.token })
+    return !!res.ok
+  }, [session, saveSession])
 
   const resetPin = useCallback((pid) => {
     const prof = dataRef.current?.[`prof:${pid}`] || {}
-    const { pinHash, ...rest } = prof
-    write(`prof:${pid}`, rest)
+    write(`prof:${pid}`, { ...prof, pinHash: null, claimed: false })
   }, [write])
 
   const setAdminPin = useCallback(async (pin) => {
-    write('prof:admin', { pinHash: await sha256(`admin:${pin}`) })
-  }, [write])
+    if (!session) return false
+    const res = await changePin(session, 'admin', pin).catch(() => ({ ok: false }))
+    if (res.ok && res.token) saveSession({ ...session, token: res.token })
+    return !!res.ok
+  }, [session, saveSession])
 
   const updateMeta = useCallback((mutator) => {
     const cur = dataRef.current?.meta || DEFAULT_META
@@ -160,10 +163,19 @@ export function StoreProvider({ children }) {
 
   const value = {
     data: data || {}, meta, session, online, pending, refresh,
-    login, logout, unlockAdmin, forgotPin,
-    setScore, setHcp, setPin, resetPin, setAdminPin, updateMeta, setComp, setSkinsIn, addDrink, clearRoundScores,
+    login, logout, unlockAdmin,
+    setScore, setHcp, setDisplayName, setPin, resetPin, setAdminPin, updateMeta, setComp, setSkinsIn, addDrink, clearRoundScores,
     me: session ? meta.players.find(p => p.id === session.pid) : null,
     isAdmin: !!session?.admin,
   }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
+
+function withDisplayNames(meta, data) {
+  if (!data || !Array.isArray(meta.players)) return meta
+  if (!meta.players.some(p => data[`prof:${p.id}`]?.displayName)) return meta
+  return { ...meta, players: meta.players.map(p => {
+    const n = data[`prof:${p.id}`]?.displayName
+    return n ? { ...p, name: n } : p
+  }) }
 }

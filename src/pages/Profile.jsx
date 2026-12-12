@@ -4,7 +4,7 @@ import { getHcp } from '../lib/engine.js'
 import { go } from '../App.jsx'
 
 export default function Profile() {
-  const { data, meta, me, session, logout, setHcp, setPin, updateMeta, unlockAdmin, isAdmin, refresh } = useStore()
+  const { data, meta, me, session, logout, setHcp, setPin, setDisplayName, unlockAdmin, isAdmin, refresh } = useStore()
   const [name, setName] = useState(me?.name || '')
   const [hcp, setHcpVal] = useState(String(getHcp(data, session.pid)))
   const [pin1, setPin1] = useState('')
@@ -29,7 +29,7 @@ export default function Profile() {
           <button className="btn primary" onClick={() => {
             const n = name.trim()
             if (!n) return
-            updateMeta(m => { const p = m.players.find(p => p.id === me.id); if (p) p.name = n; return m })
+            setDisplayName(me.id, n)
             flash('Name updated.')
           }}>Save</button>
         </div>
@@ -53,7 +53,7 @@ export default function Profile() {
           <input type="password" inputMode="numeric" placeholder="New PIN (4+ digits)" value={pin1} onChange={e => setPin1(e.target.value.replace(/\D/g, ''))} maxLength={8} />
           <button className="btn" onClick={async () => {
             if (pin1.length < 4) { flash('PIN must be at least 4 digits.'); return }
-            await setPin(session.pid, pin1); setPin1(''); flash('PIN changed.')
+            if (await setPin(pin1)) { setPin1(''); flash('PIN changed.') } else flash('Could not change PIN \u2014 check your signal.')
           }}>Update</button>
         </div>
       </div>

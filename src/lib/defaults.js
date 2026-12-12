@@ -1,9 +1,9 @@
-// Initial event configuration. This is what gets seeded into the kvdb bucket
-// under the `meta` key. After seeding, the live copy is edited via the
+// Initial event configuration. This is what gets seeded into the event data
+// store under the `meta` key. After seeding, the live copy is edited via the
 // Commissioner panel in the app — this file is only the starting point.
 
-export const BUCKET = 'ECN7GoJ8wGh3CkgXDF7Cxm'
-export const API_BASE = `https://kvdb.io/${BUCKET}`
+// Same-origin data API served by server/index.mjs. Override at build time with VITE_API_BASE.
+export const API_BASE = (import.meta.env && import.meta.env.VITE_API_BASE) || '/api'
 
 // Yardages are the Palo Verde (middle) tees at Grayhawk and the standard
 // resort cards for the simulator courses.

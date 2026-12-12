@@ -98,18 +98,24 @@ await page.getByRole('button', { name: 'Unlock' }).click()
 await page.waitForTimeout(800)
 ok('admin panel opens', await page.getByText('Lineups & matchups').isVisible())
 
-// Forgot PIN: log out, reset Pauley's PIN from the login screen, log back in
+// Log out, refuse a wrong PIN, then log back in with the right one
 await page.locator('.navbtn', { hasText: 'Me' }).click()
 await page.waitForTimeout(400)
 await page.getByRole('button', { name: 'Log out' }).click()
 await page.waitForTimeout(600)
 await page.locator('.login-player', { hasText: 'Pauley' }).click()
-await page.getByRole('button', { name: 'Forgot your PIN?' }).click()
+const errorsBeforeWrongPin = errors.length
 await page.locator('input[type=password]').fill('5555')
-await page.getByRole('button', { name: /set new pin/i }).click()
+await page.getByRole('button', { name: /log in/i }).click()
+await page.waitForTimeout(1000)
+ok('wrong PIN is refused', await page.locator('.error').isVisible())
+// The browser logs the expected 403 from the refused sign-in.
+errors.splice(errorsBeforeWrongPin, errors.length - errorsBeforeWrongPin, ...errors.slice(errorsBeforeWrongPin).filter(e => !e.includes('403')))
+await page.locator('input[type=password]').fill('9876')
+await page.getByRole('button', { name: /log in/i }).click()
 await page.waitForTimeout(2000)
 // Lands on whatever page the hash points at; the bottom nav only exists when logged in.
-ok('forgot-PIN reset logs back in', await page.locator('.bottomnav').isVisible() && !(await page.locator('.login-grid').isVisible()))
+ok('log back in with PIN', await page.locator('.bottomnav').isVisible() && !(await page.locator('.login-grid').isVisible()))
 
 ok('no page errors', errors.length === 0)
 if (errors.length) console.error(errors.slice(0, 5))

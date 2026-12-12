@@ -19,7 +19,7 @@ export default function Teams() {
                 <tr key={p.id}>
                   <td>{p.name}{p.groom ? ' \u{1F935} (the groom)' : ''}</td>
                   <td className="num">hcp {getHcp(data, p.id)}</td>
-                  <td className="num hint">{data[`prof:${p.id}`]?.pinHash ? 'claimed' : 'unclaimed'}</td>
+                  <td className="num hint">{data[`prof:${p.id}`]?.claimed ? 'claimed' : 'unclaimed'}</td>
                 </tr>
               ))}
             </tbody></table>
