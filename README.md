@@ -30,8 +30,7 @@ drinking games, and bragging rights.
 ## How players use it
 
 1. Open the site, tap your name, set a 4-digit PIN (first login claims the slot).
-   Forgot it? Tap your name → **Forgot your PIN?** to set a new one (honor
-   system, gentlemen). The Commissioner can also reset anyone's PIN.
+   Forgot it? The Commissioner resets your PIN, then you claim the slot again.
 2. Enter scores hole by hole in **Play → Scores**. Anyone in your group can
    keep the card. Everything saves automatically and syncs to all phones.
 3. Check **Matches** for live Ryder Cup status, **Skins** for the money board,
@@ -46,21 +45,20 @@ and wipe a round's scores.
 
 ## Tech notes
 
-- React + Vite static app. Live deployment is on [surge.sh](https://surge.sh)
-  at https://millers-bach.surge.sh. To redeploy after changes:
-  `npm run build && npx surge ./dist millers-bach.surge.sh`
-  (log in with the surge account credentials).
-- A GitHub Pages workflow (`.github/workflows/deploy.yml`) is also included.
-  It starts publishing to https://jjamesscott94.github.io/millers-bach/
-  automatically once the repo owner enables Pages
-  (Settings → Pages → Source: **GitHub Actions**) — one click, then every
-  push to `main` deploys.
-- Shared state lives in a [kvdb.io](https://kvdb.io) bucket (see
-  `src/lib/defaults.js`), polled every 15s. Writes are queued in
-  `localStorage` and retried, so spotty course wifi won't lose scores.
-- `npm run seed` initializes the bucket (`--force` re-seeds config without
-  touching scores). `npm run dev` for local dev,
-  `node scripts/check-engine.mjs` for scoring-engine tests,
-  `node scripts/e2e-check.mjs` for a live-site smoke test (Playwright).
-- This is a party app: auth is PIN-on-the-honor-system, and anyone
-  with the bucket ID could write to it. Don't run a major championship on it.
+- React + Vite front end plus a small dependency-free Node server
+  (`server/index.mjs`) that serves the built site and the `/api` data
+  endpoints. To run it: `npm run build && npm run seed && SESSION_SECRET=<long random string> npm start`
+  (`PORT`, `DATA_FILE`, and `STATIC_DIR` are optional). Host it anywhere that
+  runs Node; static-only hosts (surge.sh, GitHub Pages) can no longer serve
+  the app on their own.
+- Shared state lives in the server's JSON data file, polled every 15s. Every
+  read needs a signed-in session, PIN hashes never leave the server, and each
+  write is checked against `src/lib/policy.js`: players can edit their own
+  profile and skins entry, drinks, comps, and group scores; only the
+  Commissioner can change the event setup, other profiles, or wipe a card.
+  Writes are queued in `localStorage` and retried, so spotty course wifi
+  won't lose scores.
+- `npm run seed` initializes the data file (`--force` re-seeds config without
+  touching scores). `npm run dev` for local dev (proxies `/api` to a running
+  `npm start`), `node scripts/check-engine.mjs` for scoring-engine tests,
+  `node scripts/e2e-check.mjs [url]` for a smoke test (Playwright).

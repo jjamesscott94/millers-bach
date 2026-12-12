@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { useStore } from '../lib/store.jsx'
-import { API_BASE, par3s, longestPar5 } from '../lib/defaults.js'
+import { par3s, longestPar5 } from '../lib/defaults.js'
 
 export default function Admin() {
   const { isAdmin } = useStore()
@@ -18,7 +18,7 @@ export default function Admin() {
 }
 
 function PlayersEditor() {
-  const { data, meta, updateMeta, resetPin, setHcp } = useStore()
+  const { data, meta, updateMeta, resetPin, setHcp, setDisplayName } = useStore()
   const [msg, setMsg] = useState('')
   return (
     <div className="card">
@@ -31,7 +31,7 @@ function PlayersEditor() {
             defaultValue={p.name}
             onBlur={e => {
               const n = e.target.value.trim()
-              if (n && n !== p.name) { updateMeta(m => { m.players.find(x => x.id === p.id).name = n; return m }); setMsg(`Renamed to ${n}.`) }
+              if (n && n !== p.name) { setDisplayName(p.id, n); setMsg(`Renamed to ${n}.`) }
             }}
           />
           <select value={p.team} onChange={e => { updateMeta(m => { m.players.find(x => x.id === p.id).team = e.target.value; return m }); setMsg('Team changed — check lineups below.') }}>
@@ -43,7 +43,7 @@ function PlayersEditor() {
             defaultValue={data[`prof:${p.id}`]?.hcp ?? 20}
             onBlur={e => { const v = parseInt(e.target.value, 10); if (!isNaN(v)) setHcp(p.id, Math.max(0, Math.min(40, v))) }}
           />
-          <button className="btn small" disabled={!data[`prof:${p.id}`]?.pinHash} onClick={() => { resetPin(p.id); setMsg(`${p.name}'s PIN cleared — they can claim again.`) }}>PIN reset</button>
+          <button className="btn small" disabled={!data[`prof:${p.id}`]?.claimed} onClick={() => { resetPin(p.id); setMsg(`${p.name}'s PIN cleared — they can claim again.`) }}>PIN reset</button>
         </div>
       ))}
     </div>
@@ -173,7 +173,7 @@ function SettingsEditor() {
       <label className="lbl">Change Commissioner PIN</label>
       <div className="row">
         <input type="password" inputMode="numeric" placeholder="New PIN" value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} maxLength={8} />
-        <button className="btn" onClick={async () => { if (pin.length >= 4) { await setAdminPin(pin); setPin(''); setMsg('Commissioner PIN changed.') } }}>Update</button>
+        <button className="btn" onClick={async () => { if (pin.length >= 4) { if (await setAdminPin(pin)) { setPin(''); setMsg('Commissioner PIN changed.') } else setMsg('Could not change the Commissioner PIN.') } }}>Update</button>
       </div>
     </div>
   )
@@ -214,7 +214,7 @@ function DangerZone() {
       <div className="row">
         <button className="btn" onClick={exportJson}>Download backup (JSON)</button>
       </div>
-      <p className="hint">Backup grabs everything: scores, profiles, settings. Data lives at {API_BASE}.</p>
+      <p className="hint">Backup grabs everything: scores, profiles, settings (PINs are never included).</p>
       {meta.rounds.map(r => (
         <div key={r.id} className="row">
           {confirmRid === r.id ? (
