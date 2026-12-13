@@ -1,17 +1,26 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react'
 import { fetchAll, put, flush, pendingCount, sha256 } from './api.js'
 import { DEFAULT_META } from './defaults.js'
+import { isValidMeta, sanitizeData } from './validate.js'
 
 const Ctx = createContext(null)
 export const useStore = () => useContext(Ctx)
 
 const CACHE_KEY = 'mc_cache'
 const SESSION_KEY = 'mc_session'
+const GOOD_META_KEY = 'mc_good_meta'
 const POLL_MS = 15000
+
+function loadGoodMeta() {
+  try {
+    const m = JSON.parse(localStorage.getItem(GOOD_META_KEY))
+    return isValidMeta(m) ? m : null
+  } catch { return null }
+}
 
 export function StoreProvider({ children }) {
   const [data, setData] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || null } catch { return null }
+    try { return sanitizeData(JSON.parse(localStorage.getItem(CACHE_KEY)), loadGoodMeta()) } catch { return null }
   })
   const [session, setSession] = useState(() => {
     try { return JSON.parse(localStorage.getItem(SESSION_KEY)) || null } catch { return null }
@@ -24,9 +33,10 @@ export function StoreProvider({ children }) {
   const refresh = useCallback(async () => {
     try {
       await flush()
-      const d = await fetchAll()
-      setData(d)
-      localStorage.setItem(CACHE_KEY, JSON.stringify(d))
+      const raw = await fetchAll()
+      localStorage.setItem(CACHE_KEY, JSON.stringify(raw))
+      if (isValidMeta(raw.meta)) localStorage.setItem(GOOD_META_KEY, JSON.stringify(raw.meta))
+      setData(sanitizeData(raw, dataRef.current?.meta || loadGoodMeta()))
       setOnline(true)
     } catch {
       setOnline(false)
@@ -47,14 +57,14 @@ export function StoreProvider({ children }) {
   // Optimistic local write + queue to server.
   const write = useCallback((key, value) => {
     setData(prev => {
-      const next = { ...(prev || {}), [key]: value }
+      const next = sanitizeData({ ...(prev || {}), [key]: value }, prev?.meta) || {}
       localStorage.setItem(CACHE_KEY, JSON.stringify(next))
       return next
     })
     put(key, value).then(ok => { setOnline(ok); setPending(pendingCount()) })
   }, [])
 
-  const meta = (data && data.meta) || DEFAULT_META
+  const meta = isValidMeta(data?.meta) ? data.meta : DEFAULT_META
 
   // ---------- auth ----------
   const login = useCallback(async (pid, pin) => {
