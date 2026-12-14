@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react'
 import { fetchAll, put, flush, pendingCount, sha256 } from './api.js'
 import { DEFAULT_META } from './defaults.js'
+import { getScores, getDrinks, getComps } from './engine.js'
 
 const Ctx = createContext(null)
 export const useStore = () => useContext(Ctx)
@@ -102,8 +103,7 @@ export function StoreProvider({ children }) {
 
   // ---------- mutations ----------
   const setScore = useCallback((rid, pid, holeIdx, gross) => {
-    const cur = dataRef.current?.[`scores:${rid}:${pid}`]
-    const arr = Array.isArray(cur) ? [...cur] : Array(18).fill(null)
+    const arr = getScores(dataRef.current || {}, rid, pid)
     arr[holeIdx] = gross
     write(`scores:${rid}:${pid}`, arr)
   }, [write])
@@ -138,16 +138,13 @@ export function StoreProvider({ children }) {
   }, [write])
 
   const addDrink = useCallback((rid, pid, holeIdx, delta) => {
-    const cur = dataRef.current?.[`drinks:${rid}:${pid}`]
-    const arr = Array.isArray(cur) ? [...cur] : Array(18).fill(0)
-    arr[holeIdx] = Math.max(0, (arr[holeIdx] || 0) + delta)
+    const arr = getDrinks(dataRef.current || {}, rid, pid)
+    arr[holeIdx] = Math.max(0, arr[holeIdx] + delta)
     write(`drinks:${rid}:${pid}`, arr)
   }, [write])
 
   const setComp = useCallback((rid, kind, holeIdx, entry) => {
-    const cur = dataRef.current?.[`comps:${rid}`] || { ctp: {}, ld: {} }
-    const next = structuredClone(cur)
-    if (!next[kind]) next[kind] = {}
+    const next = getComps(dataRef.current || {}, rid)
     if (entry) next[kind][holeIdx] = entry
     else delete next[kind][holeIdx]
     write(`comps:${rid}`, next)

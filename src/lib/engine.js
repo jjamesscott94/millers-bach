@@ -19,9 +19,18 @@ export function getHcp(data, pid) {
   return prof && typeof prof.hcp === 'number' ? prof.hcp : 20
 }
 
+// The event bucket is shared and writable by anyone with the URL, so stored
+// cells can be any JSON value. Keep only finite numbers; anything else reads
+// as the empty value so it can never reach the page as content.
+function numericCells(list, empty) {
+  return Array.from({ length: 18 }, (_, i) => {
+    const v = Array.isArray(list) ? list[i] : undefined
+    return typeof v === 'number' && Number.isFinite(v) ? v : empty
+  })
+}
+
 export function getScores(data, rid, pid) {
-  const s = data[`scores:${rid}:${pid}`]
-  return Array.isArray(s) ? s : Array(18).fill(null)
+  return numericCells(data[`scores:${rid}:${pid}`], null)
 }
 
 // Best net ball for a side on one hole; null until every listed player has a
@@ -180,8 +189,26 @@ export function skinsTotalsAllRounds(data, meta) {
 
 // ---------- drink tracking ----------
 export function getDrinks(data, rid, pid) {
-  const d = data[`drinks:${rid}:${pid}`]
-  return Array.isArray(d) ? d : Array(18).fill(0)
+  return numericCells(data[`drinks:${rid}:${pid}`], 0)
+}
+
+// ---------- competitions ----------
+function compEntries(raw) {
+  const out = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const [hole, e] of Object.entries(raw)) {
+    if (!e || typeof e !== 'object' || typeof e.pid !== 'string') continue
+    const dist = typeof e.dist === 'string' ? e.dist
+      : typeof e.dist === 'number' && Number.isFinite(e.dist) ? String(e.dist) : ''
+    out[hole] = { pid: e.pid, dist }
+  }
+  return out
+}
+
+export function getComps(data, rid) {
+  const c = data[`comps:${rid}`]
+  const obj = c && typeof c === 'object' ? c : {}
+  return { ctp: compEntries(obj.ctp), ld: compEntries(obj.ld) }
 }
 
 // Per-round and event drink totals per player.
