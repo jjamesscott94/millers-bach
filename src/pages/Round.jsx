@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { useStore } from '../lib/store.jsx'
-import { getScores, getHcp, matchStatus, skinsPool, skinsBuyIn, strokesOnHole, netScore, dots, playerById, fmtMoney, getDrinks, drinkTotals } from '../lib/engine.js'
+import { getScores, getHcp, matchStatus, skinsPool, skinsBuyIn, strokesOnHole, netScore, dots, playerById, fmtMoney, getDrinks, drinkTotals, getComps } from '../lib/engine.js'
 import { go } from '../App.jsx'
 import { fmtPts } from './Dashboard.jsx'
 
@@ -426,7 +426,7 @@ function GamesTab({ round }) {
 
 function CompsTab({ round, course }) {
   const { data, meta, setComp } = useStore()
-  const comps = data[`comps:${round.id}`] || { ctp: {}, ld: {} }
+  const comps = getComps(data, round.id)
   return (
     <div>
       <p className="hint">Tap a card to crown a new leader. Whoever holds it when the round ends wins. Honor system, gentlemen.</p>

@@ -1,5 +1,5 @@
 // Quick sanity checks for the scoring engine. Run: node scripts/check-engine.mjs
-import { strokesOnHole, matchStatus, skinsForRound, skinsPool, fmtMoney, cupTally, drinkTotals } from '../src/lib/engine.js'
+import { strokesOnHole, matchStatus, skinsForRound, skinsPool, fmtMoney, cupTally, drinkTotals, getScores, getDrinks, getComps } from '../src/lib/engine.js'
 import { DEFAULT_META } from '../src/lib/defaults.js'
 
 let failures = 0
@@ -95,6 +95,25 @@ check('drink event total', dt.total, { p1: 3 })
 // 3 matches = 3 points, first to 2
 const tally = cupTally(data, meta)
 check('cup tally', { A: tally.solid.A, B: tally.solid.B, total: tally.total, toWin: tally.toWin }, { A: 1, B: 0, total: 3, toWin: 2 })
+
+// Bucket cells are untrusted: anything other than a finite number reads as empty,
+// so an object cell can never be rendered as page content.
+const bad = {
+  'scores:r1:p1': [{ strokes: 'x' }, '5', true, [4], 6, ...Array(13).fill(null)],
+  'scores:r1:p2': { 0: 4 },
+  'scores:r1:p3': Array(40).fill({ g: 1 }),
+  'drinks:r1:p1': [{ count: 2 }, 'x', [1], 3, ...Array(14).fill(0)],
+  'comps:r1': { ctp: { 4: { pid: 'p1', dist: { yards: 3 } }, 7: { pid: 'p8', dist: '12 ft' }, 9: { pid: { id: 'p2' }, dist: '1' } }, ld: { 0: { pid: 'p3', dist: 280 } } },
+  'comps:r2': 'boom',
+}
+check('object score cells read as empty', getScores(bad, 'r1', 'p1'), [null, null, null, null, 6, ...Array(13).fill(null)])
+check('non-array score list reads as empty', getScores(bad, 'r1', 'p2'), Array(18).fill(null))
+check('score list capped at 18 holes', getScores(bad, 'r1', 'p3'), Array(18).fill(null))
+check('object drink cells read as zero', getDrinks(bad, 'r1', 'p1'), [0, 0, 0, 3, ...Array(14).fill(0)])
+check('comp distances are text', getComps(bad, 'r1'), { ctp: { 4: { pid: 'p1', dist: '' }, 7: { pid: 'p8', dist: '12 ft' } }, ld: { 0: { pid: 'p3', dist: '280' } } })
+check('non-object comps read as empty', getComps(bad, 'r2'), { ctp: {}, ld: {} })
+check('bad cells do not break match status', matchStatus(bad, 'r1', r1.matches[0], course).thru, 0)
+check('bad drink cells do not break totals', drinkTotals(bad, meta).byRound.r1, { p1: 3 })
 
 if (failures) { console.error(`\n${failures} failure(s)`); process.exit(1) }
 console.log('\nAll engine checks passed.')
