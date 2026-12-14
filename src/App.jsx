@@ -7,6 +7,7 @@ import Round from './pages/Round.jsx'
 import Teams from './pages/Teams.jsx'
 import Profile from './pages/Profile.jsx'
 import Admin from './pages/Admin.jsx'
+import ErrorBoundary from './ErrorBoundary.jsx'
 
 // Tiny hash router: '#/', '#/round/r1', '#/teams', '#/me', '#/admin'
 function useHashRoute() {
@@ -62,7 +63,7 @@ export default function App() {
           {online ? `Syncing ${pending} change${pending === 1 ? '' : 's'}\u2026` : 'Offline \u2014 changes saved on this phone and will sync when you\u2019re back.'}
         </div>
       )}
-      <main className="page">{page}</main>
+      <main className="page"><ErrorBoundary key={route}>{page}</ErrorBoundary></main>
       <nav className="bottomnav">
         {NAV.map(n => {
           const active = n.path === '/' ? route === '/' : route.startsWith(n.path)
